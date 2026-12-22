@@ -42,8 +42,30 @@ npm run dev
 
 http://localhost:3000 を開きます。
 
-> [!WARNING]
-> ログインなどの認証はありません。手元の PC で使う前提のアプリです。インターネットや社内ネットワークに公開すると、誰でも図の閲覧・編集・削除と、ローカル LLM の呼び出しができてしまいます。
+> [!IMPORTANT]
+> ログインの設定をするまで、図は開けません。BoX3 でログインするか（下の「ログイン」）、手元の PC だけで使うなら `.env.local` に `AUTH_DISABLED=true` を書きます。`npm run dev` / `npm start` は 127.0.0.1 だけで待ち受けるので、ほかの端末からは開けません。`-H 0.0.0.0` などで待ち受け先を広げるときは、`AUTH_DISABLED` を使わないでください。
+
+### ログイン（BoX3）
+
+BoX3 を OpenID Connect の認証サーバとして使います。このアプリはパスワードも利用者の台帳も持ちません。
+
+1. BoX3 の「管理者 > OIDC クライアント」で登録する
+   - リダイレクト URI: `{APP_BASE_URL}/api/auth/oidc/callback`（完全一致。例: `http://localhost:3000/api/auth/oidc/callback`）
+   - 許可スコープ: `openid profile email`（ロールは `profile` で届く）
+   - 許可ロール: このアプリを使わせるロール。**管理者にするロールも必ず含める**
+2. 表示された `client_id` / `client_secret` と、`OIDC_ISSUER`・`APP_BASE_URL` を `.env.local` に書いて起動し直す
+
+**管理者もこのアプリでは決めません。** BoX3 のロール（ID トークンの `lion:role`）が `OIDC_ADMIN_ROLES`（既定は `ADMIN`）に入っている人が管理者になります。
+
+| 操作 | 利用者 | 管理者 |
+|---|---|---|
+| 図の閲覧・作成・編集・コピー・書き出し、読みの辞書 | ○ | ○ |
+| 自分が作った図の削除 | ○ | ○ |
+| ほかの人の図、作成者の記録がない図（ログインを入れる前の図）の削除 | × | ○ |
+
+- ロールはログインしたときの値を使います。BoX3 でロールを変えたり利用を止めたりしても、このアプリには次のログイン（最長 `SESSION_HOURS` 時間後）まで反映されません
+- ログアウトするのはこのアプリだけで、BoX3 のログインは残ります
+- `public/` のファイル（使い方の動画と字幕）は、ログインしなくても URL を知っていれば開けます
 
 ### 環境変数（`.env.local`）
 
@@ -55,6 +77,14 @@ http://localhost:3000 を開きます。
 | `VOICEVOX_BASE_URL` | `http://127.0.0.1:50021` | VOICEVOX エンジン。起動していなければ読み上げなしで再生する |
 | `VOICEVOX_SPEAKER` | `8` | 読み上げの既定の話者（スタイル ID）。8 = 春日部つむぎ |
 | `VOICEVOX_SPEAKERS` | `8,53` | 画面で選べる話者（スタイル ID のカンマ区切り）。53 = 麒ヶ島宗麟 |
+| `OIDC_ISSUER` | なし | BoX3 の発行者 URL（BoX3 側の `OIDC_ISSUER` と同じ値） |
+| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | なし | BoX3 に登録したクライアント |
+| `APP_BASE_URL` | なし | このアプリを開く URL。`https://` なら Cookie に Secure を付ける |
+| `OIDC_ADMIN_ROLES` | `ADMIN` | 管理者として扱う BoX3 のロール（カンマ区切り） |
+| `OIDC_DISCOVERY_URL` | `{OIDC_ISSUER}/api/oidc/.well-known/openid-configuration` | discovery の場所を変えるとき |
+| `OIDC_PROVIDER_NAME` | `BoX3` | ログインボタンに出す名前 |
+| `SESSION_HOURS` | `8` | ログインの有効時間 |
+| `AUTH_DISABLED` | なし | `true` でログインなし（手元の PC 専用。BoX3 の設定があるとき、compose の `APP_BIND` が 127.0.0.1 以外のときは無視） |
 | `DATA_DIR` | `./data` | 図の保存先（SQLite の `flowline.db`） |
 
 ### 使い方の動画
@@ -78,13 +108,14 @@ http://localhost:3000 を開きます。
 app/
   page.tsx            図の一覧（/）
   [slug]/page.tsx     図の編集画面（/[slug]）
-  api/                図の保存・点検・業務分掌・字幕・読み上げ
+  api/                図の保存・点検・業務分掌・字幕・読み上げ・ログイン
 components/
   editor/             編集画面（パネル・登場人物・付箋・点検・再生）
   diagram/            図の描画（Mermaid）と書き出し
   summary/            業務分掌のダイアログ
   ui/                 小さな共通部品
 lib/
+  auth/               BoX3 でのログイン・セッション・権限
   model/              図のモデル（型・reducer・分岐・付箋）
   render/             Mermaid / drawio / SVG への変換
   review/             点検（規則と AI）

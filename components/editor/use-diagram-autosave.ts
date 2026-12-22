@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FlowModel } from "@/lib/model/types";
 
-export type SaveStatus = "saved" | "saving" | "error";
+export type SaveStatus = "saved" | "saving" | "error" | "signedOut";
 
 const DEBOUNCE_MS = 1_500;
 
@@ -13,6 +13,7 @@ const DEBOUNCE_MS = 1_500;
  * - 保存済みの内容（開いた直後に読み込んだ内容を含む）と同じなら保存しない。
  *   「初回の effect だけ飛ばす」作りにすると、開発時の Strict Mode が effect を 2 回走らせるため、
  *   開いただけで保存され更新日時（一覧の並び順）が変わってしまう
+ * - ログインの期限が切れていたら signedOut。別のタブでログインし直せば、次の変更でまた保存できる
  * - 失敗したら「保存できていない」を表示し、次の変更でまた試す
  */
 export function useDiagramAutosave(slug: string, model: FlowModel) {
@@ -42,6 +43,10 @@ export function useDiagramAutosave(slug: string, model: FlowModel) {
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ model: sending }),
           });
+          if (res.status === 401) {
+            setStatus("signedOut");
+            return;
+          }
           if (!res.ok) throw new Error(String(res.status));
           saved.current = sending;
         }

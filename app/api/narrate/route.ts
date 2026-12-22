@@ -1,3 +1,4 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { LlmError } from "@/lib/llm";
 import { isFlowModel } from "@/lib/model/guard";
 import { generateNarration } from "@/lib/preview/narrate";
@@ -7,6 +8,8 @@ const MAX_TITLE = 200;
 
 /** フローのプレビューの字幕を、gemma に自然な文へ言い換えさせる。届かなくても、再生はコードの字幕で続く */
 export async function POST(request: Request) {
+  const auth = await requireApiUser(request, { mutating: true });
+  if (auth.error) return auth.error;
   const text = await request.text();
   if (text.length > MAX_BODY_BYTES) return Response.json({ error: "大きすぎます" }, { status: 413 });
   let body: { model?: unknown; title?: unknown } | null = null;

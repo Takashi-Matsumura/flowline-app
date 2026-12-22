@@ -108,7 +108,7 @@ export function DiagramList({ initial }: { initial: DiagramMeta[] }) {
     setConfirming(null);
     const res = await fetch(`/api/diagrams/${slug}`, { method: "DELETE" });
     if (res.ok || res.status === 404) setDiagrams((d) => d.filter((x) => x.slug !== slug));
-    else setError("削除に失敗しました");
+    else setError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "削除に失敗しました");
   }
 
   /** コピーを作り、一覧の先頭に足す。名前は「〇〇のコピー」なので、そのまま名前の変更を始める */
@@ -314,6 +314,9 @@ export function DiagramList({ initial }: { initial: DiagramMeta[] }) {
                     {sortHeader("actors", "登場人物", "right")}
                     {sortHeader("steps", "ステップ", "right")}
                     {sortHeader("updatedAt", "更新日時")}
+                    <th scope="col" className="w-px whitespace-nowrap px-3 py-2 text-left font-medium">
+                      作成者
+                    </th>
                     <th scope="col" className="w-px whitespace-nowrap px-3 py-2 text-right font-medium">
                       操作
                     </th>
@@ -322,7 +325,7 @@ export function DiagramList({ initial }: { initial: DiagramMeta[] }) {
                 <tbody className="divide-y divide-black/10 dark:divide-white/15">
                   {shown.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="px-3 py-6 text-center text-zinc-500">
+                      <td colSpan={6} className="px-3 py-6 text-center text-zinc-500">
                         「{query.trim()}」に一致する図はありません。
                       </td>
                     </tr>
@@ -357,6 +360,9 @@ export function DiagramList({ initial }: { initial: DiagramMeta[] }) {
                       <td className="px-3 py-2 text-right tabular-nums">{d.steps}</td>
                       <td className="whitespace-nowrap px-3 py-2 tabular-nums text-zinc-600 dark:text-zinc-400">
                         {fmt(d.updatedAt)}
+                      </td>
+                      <td className="max-w-40 truncate px-3 py-2 text-zinc-600 dark:text-zinc-400" title={d.ownerName ?? undefined}>
+                        {d.ownerName ?? "—"}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2">
                         <span className="flex justify-end gap-1.5">
@@ -405,7 +411,12 @@ export function DiagramList({ initial }: { initial: DiagramMeta[] }) {
                               >
                                 <DownloadIcon />
                               </IconButton>
-                              <IconButton label="削除" tone="danger" onClick={() => setConfirming(d.slug)}>
+                              <IconButton
+                                label={d.deletable ? "削除" : "削除できるのは作成者と管理者だけです"}
+                                tone="danger"
+                                disabled={!d.deletable}
+                                onClick={() => setConfirming(d.slug)}
+                              >
                                 <TrashIcon />
                               </IconButton>
                             </>

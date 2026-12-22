@@ -75,7 +75,7 @@ type Panel =
   | { mode: "frame"; groupId: string }
   | null;
 
-const SAVE_LABEL = { saved: "保存済み", saving: "保存中…", error: "保存できていません" } as const;
+const SAVE_LABEL = { saved: "保存済み", saving: "保存中…", error: "保存できていません", signedOut: "保存できていません（ログインの期限切れ）" } as const;
 
 /**
  * 手で業務フロー図を描くエディタ（/[slug]）。
@@ -325,9 +325,15 @@ export function Editor({
         </div>
         <span
           role="status"
-          className={`shrink-0 text-xs ${status === "error" ? "text-amber-600 dark:text-amber-400" : "text-zinc-500"}`}
+          className={`shrink-0 text-xs ${status === "error" || status === "signedOut" ? "text-amber-600 dark:text-amber-400" : "text-zinc-500"}`}
         >
           {SAVE_LABEL[status]}
+          {status === "signedOut" && (
+            // この画面を離れると描いた内容が消えるので、別のタブで開く
+            <a href="/login" target="_blank" rel="noopener" className="ml-2 underline underline-offset-2">
+              別のタブでログインし、何か変更すると保存されます
+            </a>
+          )}
         </span>
       </header>
 

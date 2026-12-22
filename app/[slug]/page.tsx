@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { requirePageUser } from "@/lib/auth/session";
 import { readDiagram } from "@/lib/store/diagrams";
 import { Editor } from "@/components/editor/editor";
 
@@ -13,6 +14,7 @@ export default function EditorPage({ params }: PageProps<"/[slug]">) {
 
 async function DiagramEditor({ params }: Pick<PageProps<"/[slug]">, "params">) {
   const { slug } = await params;
+  await requirePageUser(slug);
   const diagram = await readDiagram(slug);
   if (!diagram) notFound();
 
