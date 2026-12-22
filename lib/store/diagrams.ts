@@ -1,3 +1,4 @@
+import { canDelete, type CurrentUser } from "@/lib/auth/user";
 import { emptyModel } from "@/lib/model/reducer";
 import type { FlowModel } from "@/lib/model/types";
 import { isFlowModel } from "@/lib/model/guard";
@@ -17,6 +18,8 @@ type Row = {
   updated_at: string;
   model: string;
   collapsed: string;
+  owner_sub: string | null;
+  owner_name: string | null;
 };
 
 /** 行 → DiagramFile。JSON が壊れている・形が合わない行は null（壊れた図は飛ばす）。 */
@@ -31,6 +34,7 @@ function rowToFile(row: Row): DiagramFile | null {
       updatedAt: row.updated_at,
       model,
       collapsed: readCollapsed(row.collapsed),
+      owner: row.owner_sub === null ? null : { sub: row.owner_sub, name: row.owner_name ?? "" },
     };
   } catch {
     return null;
@@ -46,32 +50,50 @@ function readCollapsed(text: string): string[] {
   }
 }
 
-/** 新しい slug で 1 行足す。model は呼び出し側が作る（作った時刻を受け取る） */
-function insertDiagram(name: string, makeModel: (at: string) => FlowModel, collapsed: string[] = []): DiagramFile {
+/** 新しい slug で 1 行足す。model は呼び出し側が作る（作った時刻を受け取る）。作成者は user になる */
+function insertDiagram(
+  user: CurrentUser,
+  name: string,
+  makeModel: (at: string) => FlowModel,
+  collapsed: string[] = [],
+): DiagramFile {
+  const owner = { sub: user.sub, name: user.name };
   const at = new Date().toISOString();
   const conn = db();
   // 同じ秒に作っても衝突しないよう、存在しない slug が出るまで引き直す
   for (let i = 0; i < 5; i += 1) {
     const slug = newSlug(new Date());
     if (conn.prepare("SELECT 1 FROM diagrams WHERE slug = ?").get(slug)) continue;
-    const file: DiagramFile = { slug, name, createdAt: at, updatedAt: at, model: makeModel(at), collapsed };
+    const file: DiagramFile = { slug, name, createdAt: at, updatedAt: at, model: makeModel(at), collapsed, owner };
     conn
-      .prepare(`INSERT INTO diagrams (slug, name, created_at, updated_at, model, collapsed) VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(file.slug, file.name, file.createdAt, file.updatedAt, JSON.stringify(file.model), JSON.stringify(collapsed));
+      .prepare(
+        `INSERT INTO diagrams (slug, name, created_at, updated_at, model, collapsed, owner_sub, owner_name)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        file.slug,
+        file.name,
+        file.createdAt,
+        file.updatedAt,
+        JSON.stringify(file.model),
+        JSON.stringify(collapsed),
+        owner.sub,
+        owner.name,
+      );
     return file;
   }
   throw new Error("図の id を作れませんでした");
 }
 
-export async function createDiagram(name: string): Promise<DiagramFile> {
-  return insertDiagram(name, (at) => emptyModel({ title: name }, at));
+export async function createDiagram(user: CurrentUser, name: string): Promise<DiagramFile> {
+  return insertDiagram(user, name, (at) => emptyModel({ title: name }, at));
 }
 
 /**
  * 保存済みの図のコピーを作る。名前は「〇〇のコピー」（すでにあれば「〇〇のコピー 2」…）。
  * 中身（登場人物・ステップ・分岐）と畳んでいる枠はそのまま写し、業務名（model.scope.title）だけ新しい名前に揃える。
  */
-export async function duplicateDiagram(slug: unknown): Promise<DiagramFile | null> {
+export async function duplicateDiagram(user: CurrentUser, slug: unknown): Promise<DiagramFile | null> {
   const source = await readDiagram(slug);
   if (!source) return null;
   const taken = new Set((db().prepare("SELECT name FROM diagrams").all() as { name: string }[]).map((r) => r.name));
@@ -81,12 +103,12 @@ export async function duplicateDiagram(slug: unknown): Promise<DiagramFile | nul
     name = source.name.slice(0, MAX_NAME_CHARS - suffix.length) + suffix;
   }
   const model = structuredClone(source.model);
-  return insertDiagram(name, () => ({ ...model, scope: { ...model.scope, title: name } }), source.collapsed);
+  return insertDiagram(user, name, () => ({ ...model, scope: { ...model.scope, title: name } }), source.collapsed);
 }
 
 /** 書き出したファイルから読み込んだモデルで、新しい図を作る。業務名（model.scope.title）は name に揃える */
-export async function importDiagram(name: string, model: FlowModel): Promise<DiagramFile> {
-  return insertDiagram(name, (at) => ({ ...model, scope: { ...model.scope, title: name }, updatedAt: at }));
+export async function importDiagram(user: CurrentUser, name: string, model: FlowModel): Promise<DiagramFile> {
+  return insertDiagram(user, name, (at) => ({ ...model, scope: { ...model.scope, title: name }, updatedAt: at }));
 }
 
 export async function readDiagram(slug: unknown): Promise<DiagramFile | null> {
@@ -135,17 +157,23 @@ export async function renameDiagram(slug: unknown, name: string): Promise<Diagra
 }
 
 /** 一覧（更新の新しい順）。壊れた図は飛ばす。 */
-export async function listDiagrams(): Promise<DiagramMeta[]> {
+export async function listDiagrams(user: CurrentUser): Promise<DiagramMeta[]> {
   const rows = db().prepare("SELECT * FROM diagrams").all() as Row[];
   const metas: DiagramMeta[] = [];
   for (const row of rows) {
     const file = rowToFile(row);
-    if (file) metas.push(toDiagramMeta(file));
+    if (file) metas.push(toDiagramMeta(file, user));
   }
   return metas.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function deleteDiagram(slug: unknown): Promise<boolean> {
-  if (!isValidSlug(slug)) return false;
-  return db().prepare("DELETE FROM diagrams WHERE slug = ?").run(slug).changes > 0;
+/** 図を削除する。できるのは作成者と管理者だけ（lib/auth/user.ts の canDelete） */
+export async function deleteDiagram(user: CurrentUser, slug: unknown): Promise<"deleted" | "not_found" | "forbidden"> {
+  if (!isValidSlug(slug)) return "not_found";
+  const row = db().prepare("SELECT owner_sub FROM diagrams WHERE slug = ?").get(slug) as
+    | { owner_sub: string | null }
+    | undefined;
+  if (!row) return "not_found";
+  if (!canDelete(user, row.owner_sub)) return "forbidden";
+  return db().prepare("DELETE FROM diagrams WHERE slug = ?").run(slug).changes > 0 ? "deleted" : "not_found";
 }

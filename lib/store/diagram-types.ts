@@ -1,3 +1,4 @@
+import { canDelete, type CurrentUser } from "@/lib/auth/user";
 import { isFlowModel } from "@/lib/model/guard";
 import type { FlowModel } from "@/lib/model/types";
 
@@ -15,7 +16,12 @@ export type DiagramFile = {
   model: FlowModel;
   /** 画面で畳んでいる枠（Branch.groupId）。見え方だけなので model とは別に持つ */
   collapsed: string[];
+  /** 作成者。ログインを入れる前に作った図は null */
+  owner: DiagramOwner | null;
 };
+
+/** `sub` は BoX3 の利用者 ID。画面には名前だけを渡す */
+export type DiagramOwner = { sub: string; name: string };
 
 export type DiagramMeta = {
   slug: string;
@@ -24,6 +30,9 @@ export type DiagramMeta = {
   updatedAt: string;
   actors: number;
   steps: number;
+  ownerName: string | null;
+  /** 見ている人が削除できるか（ボタンを出すかどうか。可否は API でも確かめる） */
+  deletable: boolean;
 };
 
 /** 保存できる中身（クライアントが送ってくる部分）。 */
@@ -46,7 +55,7 @@ export function parseCollapsed(v: unknown): string[] | null {
   return [...new Set(v as string[])];
 }
 
-export function toDiagramMeta(file: DiagramFile): DiagramMeta {
+export function toDiagramMeta(file: DiagramFile, user: CurrentUser): DiagramMeta {
   return {
     slug: file.slug,
     name: file.name,
@@ -54,5 +63,7 @@ export function toDiagramMeta(file: DiagramFile): DiagramMeta {
     updatedAt: file.updatedAt,
     actors: file.model.actors.length,
     steps: file.model.steps.filter((s) => s.status !== "retracted").length,
+    ownerName: file.owner?.name ?? null,
+    deletable: canDelete(user, file.owner?.sub ?? null),
   };
 }

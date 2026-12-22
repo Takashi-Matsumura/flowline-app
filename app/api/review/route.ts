@@ -1,3 +1,4 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { LlmError } from "@/lib/llm";
 import { isFlowModel } from "@/lib/model/guard";
 import { reviewWithAi } from "@/lib/review/ai";
@@ -8,6 +9,8 @@ const MAX_ALREADY = 30;
 
 /** 業務フローの点検のうち、AI に任せる指摘。コードの点検（lib/review/rules.ts）は画面ですぐ出す */
 export async function POST(request: Request) {
+  const auth = await requireApiUser(request, { mutating: true });
+  if (auth.error) return auth.error;
   const text = await request.text();
   if (text.length > MAX_BODY_BYTES) return Response.json({ error: "大きすぎます" }, { status: 413 });
   let body: { model?: unknown; title?: unknown; already?: unknown } | null = null;

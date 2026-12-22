@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { requireApiUser } from "@/lib/auth/session";
 import { toSpeech } from "@/lib/readings";
 import { listReadings } from "@/lib/store/readings";
 
@@ -72,7 +73,9 @@ async function speakerNames(ids: number[]): Promise<Map<number, string>> {
  * VOICEVOX の利用規約で、音声を使う画面に表記が要る。疎通確認も兼ねる。
  * `credit` は既定の声のもの（古い画面向けに残す）。
  */
-export async function GET() {
+export async function GET(request: Request) {
+  const auth = await requireApiUser(request, { mutating: false });
+  if (auth.error) return auth.error;
   // エンジンの状態はリクエストのたびに確かめる（ビルド時に引いた結果を返さない）
   await connection();
   const speaker = speakerId();
@@ -91,6 +94,8 @@ export async function GET() {
 
 /** 字幕 1 つを読み上げた WAV を返す */
 export async function POST(request: Request) {
+  const auth = await requireApiUser(request, { mutating: true });
+  if (auth.error) return auth.error;
   let body: { text?: unknown; speed?: unknown; speaker?: unknown };
   try {
     body = await request.json();

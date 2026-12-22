@@ -1,3 +1,4 @@
+import { requireApiUser } from "@/lib/auth/session";
 import { LlmError } from "@/lib/llm";
 import { isFlowModel } from "@/lib/model/guard";
 import type { FixableFinding } from "@/lib/review/fix";
@@ -34,6 +35,8 @@ function parseFinding(v: unknown): FixableFinding | null {
  * AI が「手順を足しても応えられない」と答えたら、declined にその理由
  */
 export async function POST(request: Request) {
+  const auth = await requireApiUser(request, { mutating: true });
+  if (auth.error) return auth.error;
   const text = await request.text();
   if (text.length > MAX_BODY_BYTES) return Response.json({ error: "大きすぎます" }, { status: 413 });
   let body: { model?: unknown; title?: unknown; finding?: unknown } | null = null;

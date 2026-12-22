@@ -4,8 +4,9 @@
 #         llama-server :8080
 #         VOICEVOX     :50021（任意。無ければ読み上げなしで再生する）
 #
-# ★ 認証が無いアプリなので、既定はホストの 127.0.0.1 だけに公開する。
-#   LAN に出すと誰でも図の閲覧・編集・削除ができる。出すときだけ APP_BIND=0.0.0.0 にする。
+# ★ 既定はホストの 127.0.0.1 だけに公開する。社内に出すときは、BoX3 のログイン（OIDC_* と APP_BASE_URL）を
+#   設定したうえで APP_BIND=0.0.0.0 にするか、HTTPS のリバースプロキシを前に置く。
+#   ログインの設定がなければ、誰も使えない（手元だけで使うなら AUTH_DISABLED=true）。
 #
 # 使い方:
 #   docker context use colima
@@ -43,6 +44,17 @@ services:
       VOICEVOX_SPEAKER: "${VOICEVOX_SPEAKER:-8}"
       # 画面で選べる声（スタイル ID をカンマ区切り）。8 = 春日部つむぎ、53 = 麒ヶ島宗麟
       VOICEVOX_SPEAKERS: "${VOICEVOX_SPEAKERS:-8,53}"
+      # BoX3 でのログイン（.env.example を参照）。OIDC_ISSUER はコンテナからも届く URL にする
+      OIDC_ISSUER: "${OIDC_ISSUER:-}"
+      OIDC_DISCOVERY_URL: "${OIDC_DISCOVERY_URL:-}"
+      OIDC_CLIENT_ID: "${OIDC_CLIENT_ID:-}"
+      OIDC_CLIENT_SECRET: "${OIDC_CLIENT_SECRET:-}"
+      APP_BASE_URL: "${APP_BASE_URL:-}"
+      OIDC_ADMIN_ROLES: "${OIDC_ADMIN_ROLES:-ADMIN}"
+      SESSION_HOURS: "${SESSION_HOURS:-8}"
+      AUTH_DISABLED: "${AUTH_DISABLED:-}"
+      # 127.0.0.1 以外に公開しているときに AUTH_DISABLED を無視させるため、公開先を渡す
+      APP_BIND: "${APP_BIND:-127.0.0.1}"
       # 下の named volume と一致させる
       DATA_DIR: /data
       # 社内プロキシがコンテナに注入される（~/.docker/config.json）。ホスト側の
